@@ -3,24 +3,8 @@ module V2
     before_action :set_locale
     #
     def subprograms
-      res = {
-        subprograms: [],
-        locations: {}
-      }
-      factory = RGeo::GeoJSON::EntityFactory.instance
-      @locations = {}
-      SubProgram.
-      where(id: params[:ids].split(',') ).
-      each do |subp|
-        res[:subprograms].push( formatSubprogram(subp) )
-        subp.zones.each do |ns|
-          formatZone(ns)
-        end
-      end
-      res[:locations] = RGeo::GeoJSON.encode(
-        factory.feature_collection(@locations.values)
-      )
-      render json: res
+      sps = Zone.where( sub_program_id: params[:ids].split(',') )
+      render json: formatSubprogramZone(sps, true, false)
     end
     #
     def subprogram
@@ -203,25 +187,12 @@ module V2
       render json: format_pins(@cont)
     end
     #
-    def search
-      if ( params[:q].length > 2 )
-        @str = params[:q]
-        render json: format_search(
-          Material.search(@str)+
-          Waste.search(@str)+
-          Product.search(@str)
-        )
-      else
-        render json: {error: 'Insuficient parameter length, at least 3 charachters are required'}
-      end
-    end
-    #
     def countries
       res = {}
       Country.includes(dimensions: :materials).each do |c|
         psearch = {}
         c.predefined_searches.each do |p|
-          psearch[p.dimension_id] = format_search(
+          psearch[p.dimension_id] = format_search_materials(
             Material
             .joins(:predefined_searches)
             .where( :"predefined_searches.id" => p.id ) +
@@ -260,14 +231,33 @@ module V2
     def search
       if ( params[:q].length > 2 )
         @str = params[:q]
-        render json: format_search(
+        
+        render json: format_search_materials(
           Material.search( @str, params[:dimensions] ? params[:dimensions].split(',') : nil )+
           Waste.search(@str, params[:dimensions] ? params[:dimensions].split(',') : nil )
-        )
+        ) + format_search(Program.search(@str), 'program') + format_search(SubProgram.search(@str), 'program', true)
       else
         render json: {error: 'Insuficient parameter length, at least 3 charachters are required'}
       end
     end
+    #
+    def format_search(objs, type, sub = false)
+      res = []
+      objs.each do |p|
+        #icon = p.respond_to? :logo && p.logo.attached? ? url_for(p.logo) : ""
+        ol = {
+          id: sub ? p.program_id : p.id,
+          name: p.name,
+          type: type,
+          icon: "",
+          class: type,
+          color: '#0d744e'
+        }
+        res.push ol
+      end
+      return res
+    end
+    #
     def not_implemented
       render json: {error: "This function is not available for queried API version"}
     end
@@ -291,6 +281,7 @@ module V2
         longitude: cont.longitude,
         program: cont.sub_program.program.name,
         subprogram: cont.sub_program.name,
+        subprogram_id: cont.sub_program.id,
         site: cont.site,
         address: cont.address,
         location: cont.location,
@@ -309,7 +300,7 @@ module V2
         custom_icon: cont.custom_icon_active? && cont.custom_icon.attached? ? url_for(cont.custom_icon) : '',
       }
     end
-    def format_search(objs)
+    def format_search_materials(objs)
       res = []
       objs.each do |mat|
         if mat.name.present?
@@ -369,10 +360,10 @@ module V2
             is_route: ns.is_route,
             pick_up_type: ns.pick_up_type,
             schedules: ns.schedules,
-            distance: ns.distance,
             name: ns.location.present? ? ns.location.name : ns.route.name,
             information: ns.information,
           }
+          subp[:zone][:distance] = ns.distance if ns.respond_to?(:distance)
           res[:subprograms].push( subp )
           zone_ids.push(ns.id);
           if load_geom

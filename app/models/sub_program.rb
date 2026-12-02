@@ -21,6 +21,8 @@ class SubProgram < ApplicationRecord
     self.primary_key = :waste_id
   end
   #
+  scope :search, ->(str) { where("lower(name) like :value or lower(full_name) like :value", value: "%#{str.strip.downcase}%") }
+  #
   def add_wastes_or_materials(wastes_names, update)
     errors = self.add_wastes(wastes_names, update)
     errors += self.add_materials(wastes_names, update)

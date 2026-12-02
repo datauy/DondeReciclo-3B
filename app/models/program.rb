@@ -26,5 +26,7 @@ class Program < ApplicationRecord
       :sub_programs_arr => []
     })
   end
+  #
+  scope :search, ->(str) { where("lower(name) like :value or lower(information) like :value", value: "%#{str.strip.downcase}%") }
 
 end
